@@ -1,0 +1,216 @@
+﻿-- 1. Сбор статистики STG
+ANALYZE stg.customers;
+ANALYZE
+ANALYZE stg.channels;
+ANALYZE
+ANALYZE stg.campaigns;
+ANALYZE
+ANALYZE stg.orders;
+ANALYZE
+ANALYZE stg.order_items;
+ANALYZE
+-- 2. Сбор статистики DDS
+ANALYZE dds.dim_customers;
+ANALYZE
+ANALYZE dds.dim_channels;
+ANALYZE
+ANALYZE dds.dim_campaigns;
+ANALYZE
+ANALYZE dds.fact_orders;
+ANALYZE
+ANALYZE dds.fact_order_items;
+ANALYZE
+-- 3. Сбор статистики CDM
+ANALYZE cdm.dm_sales_performance;
+ANALYZE
+-- 4. Анализ партиционирования CDM за 2026 год
+-- Сначала план без выполнения запроса, затем фактический план.
+EXPLAIN
+SELECT
+    campaign_id,
+    SUM(orders_count) AS total_orders,
+    SUM(revenue) AS total_revenue
+FROM cdm.dm_sales_performance
+WHERE report_dt >= DATE '2026-01-01'
+  AND report_dt < DATE '2027-01-01'
+GROUP BY campaign_id
+ORDER BY campaign_id;
+                                              QUERY PLAN                                              
+------------------------------------------------------------------------------------------------------
+ Gather Motion 2:1  (slice1; segments: 2)  (cost=0.00..431.41 rows=10 width=20)
+   Merge Key: campaign_id
+   ->  Sort  (cost=0.00..431.41 rows=5 width=20)
+         Sort Key: campaign_id
+         ->  HashAggregate  (cost=0.00..431.41 rows=5 width=20)
+               Group Key: campaign_id
+               ->  Dynamic Seq Scan on dm_sales_performance  (cost=0.00..431.23 rows=1467 width=19)
+                     Number of partitions to scan: 1 (out of 2)
+                     Filter: ((report_dt >= '2026-01-01'::date) AND (report_dt < '2027-01-01'::date))
+ Optimizer: GPORCA
+(10 rows)
+
+EXPLAIN ANALYZE
+SELECT
+    campaign_id,
+    SUM(orders_count) AS total_orders,
+    SUM(revenue) AS total_revenue
+FROM cdm.dm_sales_performance
+WHERE report_dt >= DATE '2026-01-01'
+  AND report_dt < DATE '2027-01-01'
+GROUP BY campaign_id
+ORDER BY campaign_id;
+                                                                   QUERY PLAN                                                                    
+-------------------------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 2:1  (slice1; segments: 2)  (cost=0.00..431.41 rows=10 width=20) (actual time=0.754..0.755 rows=10 loops=1)
+   Merge Key: campaign_id
+   ->  Sort  (cost=0.00..431.41 rows=5 width=20) (actual time=0.589..0.591 rows=8 loops=1)
+         Sort Key: campaign_id
+         Sort Method:  quicksort  Memory: 50kB
+         Executor Memory: 51kB  Segments: 2  Max: 26kB (segment 0)
+         ->  HashAggregate  (cost=0.00..431.41 rows=5 width=20) (actual time=0.582..0.586 rows=8 loops=1)
+               Group Key: campaign_id
+               Extra Text: (seg0)   hash table(s): 1; chain length 2.5 avg, 3 max; using 8 of 16 buckets; total 1 expansions.
+ 
+               ->  Dynamic Seq Scan on dm_sales_performance  (cost=0.00..431.23 rows=1467 width=19) (actual time=0.022..0.281 rows=2304 loops=1)
+                     Number of partitions to scan: 1 (out of 2)
+                     Filter: ((report_dt >= '2026-01-01'::date) AND (report_dt < '2027-01-01'::date))
+                     Partitions scanned:  Avg 1.0 x 2 workers.  Max 1 parts (seg0).
+ Optimizer: GPORCA
+ Planning Time: 3.236 ms
+   (slice0)    Executor memory: 37K bytes.
+ * (slice1)    Executor memory: 52K bytes avg x 2 workers, 52K bytes max (seg0).  Work_mem: 26K bytes max, 24K bytes wanted.
+ Memory used:  128000kB
+ Memory wanted:  248kB
+ Execution Time: 0.965 ms
+(21 rows)
+
+-- 5. Сравнение: тот же запрос без фильтра по дате
+EXPLAIN ANALYZE
+SELECT
+    campaign_id,
+    SUM(orders_count) AS total_orders,
+    SUM(revenue) AS total_revenue
+FROM cdm.dm_sales_performance
+GROUP BY campaign_id
+ORDER BY campaign_id;
+                                                                   QUERY PLAN                                                                    
+-------------------------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 2:1  (slice1; segments: 2)  (cost=0.00..431.49 rows=10 width=20) (actual time=0.753..0.754 rows=10 loops=1)
+   Merge Key: campaign_id
+   ->  Sort  (cost=0.00..431.49 rows=5 width=20) (actual time=0.641..0.643 rows=8 loops=1)
+         Sort Key: campaign_id
+         Sort Method:  quicksort  Memory: 50kB
+         Executor Memory: 51kB  Segments: 2  Max: 26kB (segment 0)
+         ->  HashAggregate  (cost=0.00..431.49 rows=5 width=20) (actual time=0.634..0.639 rows=8 loops=1)
+               Group Key: campaign_id
+               Extra Text: (seg0)   hash table(s): 1; chain length 2.5 avg, 3 max; using 8 of 16 buckets; total 1 expansions.
+ 
+               ->  Dynamic Seq Scan on dm_sales_performance  (cost=0.00..431.18 rows=2073 width=15) (actual time=0.016..0.301 rows=3202 loops=1)
+                     Number of partitions to scan: 2 (out of 2)
+                     Partitions scanned:  Avg 2.0 x 2 workers.  Max 2 parts (seg0).
+ Optimizer: GPORCA
+ Planning Time: 1.458 ms
+   (slice0)    Executor memory: 33K bytes.
+ * (slice1)    Executor memory: 32K bytes avg x 2 workers, 33K bytes max (seg0).  Work_mem: 26K bytes max, 24K bytes wanted.
+ Memory used:  128000kB
+ Memory wanted:  248kB
+ Execution Time: 0.970 ms
+(20 rows)
+
+-- 6. Анализ соединения двух таблиц фактов
+EXPLAIN ANALYZE
+SELECT
+    o.order_id,
+    SUM(i.quantity * i.price) AS items_amount
+FROM dds.fact_orders o
+JOIN dds.fact_order_items i
+    ON o.order_id = i.order_id
+WHERE o.order_dt >= DATE '2026-01-01'
+  AND o.order_dt < DATE '2027-01-01'
+  AND o.order_status = 'completed'
+GROUP BY o.order_id;
+                                                                       QUERY PLAN                                                                        
+---------------------------------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 2:1  (slice1; segments: 2)  (cost=0.00..862.42 rows=324 width=12) (actual time=1.012..1.266 rows=326 loops=1)
+   ->  HashAggregate  (cost=0.00..862.40 rows=162 width=12) (actual time=1.052..1.082 rows=168 loops=1)
+         Group Key: fact_orders.order_id
+         Extra Text: (seg0)   hash table(s): 1; chain length 2.4 avg, 4 max; using 158 of 256 buckets; total 0 expansions.
+ 
+         ->  Hash Join  (cost=0.00..862.34 rows=467 width=14) (actual time=0.602..0.905 rows=562 loops=1)
+               Hash Cond: (fact_order_items.order_id = fact_orders.order_id)
+               Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 168 of 131072 buckets.
+               ->  Seq Scan on fact_order_items  (cost=0.00..431.05 rows=1000 width=14) (actual time=0.009..0.062 rows=1005 loops=1)
+               ->  Hash  (cost=431.03..431.03 rows=164 width=17) (actual time=0.065..0.066 rows=168 loops=1)
+                     Buckets: 131072  Batches: 1  Memory Usage: 1033kB
+                     ->  Dynamic Seq Scan on fact_orders  (cost=0.00..431.03 rows=164 width=17) (actual time=0.032..0.052 rows=168 loops=1)
+                           Number of partitions to scan: 1 (out of 2)
+                           Filter: ((order_dt >= '2026-01-01'::date) AND (order_dt < '2027-01-01'::date) AND ((order_status)::text = 'completed'::text))
+                           Partitions scanned:  Avg 1.0 x 2 workers.  Max 1 parts (seg0).
+ Optimizer: GPORCA
+ Planning Time: 7.908 ms
+   (slice0)    Executor memory: 58K bytes.
+ * (slice1)    Executor memory: 1136K bytes avg x 2 workers, 1137K bytes max (seg1).  Work_mem: 1033K bytes max, 96K bytes wanted.
+ Memory used:  128000kB
+ Memory wanted:  592kB
+ Execution Time: 1.479 ms
+(22 rows)
+
+-- 7. Проверка распределения строк между сегментами
+SELECT
+    'fact_orders' AS table_name,
+    gp_segment_id,
+    COUNT(*) AS rows_count
+FROM dds.fact_orders
+GROUP BY gp_segment_id
+UNION ALL
+SELECT
+    'fact_order_items',
+    gp_segment_id,
+    COUNT(*)
+FROM dds.fact_order_items
+GROUP BY gp_segment_id
+UNION ALL
+SELECT
+    'dm_sales_performance',
+    gp_segment_id,
+    COUNT(*)
+FROM cdm.dm_sales_performance
+GROUP BY gp_segment_id
+ORDER BY table_name, gp_segment_id;
+      table_name      | gp_segment_id | rows_count 
+----------------------+---------------+------------
+ dm_sales_performance |             0 |       3202
+ dm_sales_performance |             1 |        944
+ fact_order_items     |             0 |       1005
+ fact_order_items     |             1 |        995
+ fact_orders          |             0 |        302
+ fact_orders          |             1 |        298
+(6 rows)
+
+-- 8. Распределение кампаний между сегментами
+SELECT
+    gp_segment_id,
+    campaign_id,
+    COUNT(*) AS rows_count
+FROM cdm.dm_sales_performance
+GROUP BY
+    gp_segment_id,
+    campaign_id
+ORDER BY
+    gp_segment_id,
+    campaign_id;
+ gp_segment_id | campaign_id | rows_count 
+---------------+-------------+------------
+             0 |           2 |        493
+             0 |           3 |        479
+             0 |           4 |        465
+             0 |           6 |        409
+             0 |           7 |        381
+             0 |           8 |        353
+             0 |           9 |        325
+             0 |          10 |        297
+             1 |           1 |        507
+             1 |           5 |        437
+(10 rows)
+
+Exit code: 0

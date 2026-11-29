@@ -1,0 +1,141 @@
+﻿-- ОТЧЁТ 1. Топ маркетинговых кампаний по ROI
+SELECT
+    campaign_id,
+    campaign_name,
+    MAX(campaign_budget) AS campaign_budget,
+    SUM(orders_count) AS total_orders,
+    SUM(new_customers) AS new_customers,
+    SUM(revenue) AS total_revenue,
+    SUM(spend) AS total_spend,
+    ROUND(
+        (SUM(revenue) - SUM(spend)) * 100
+        / NULLIF(SUM(spend), 0),
+        2
+    ) AS total_roi
+FROM cdm.dm_sales_performance
+GROUP BY
+    campaign_id,
+    campaign_name
+ORDER BY total_roi DESC NULLS LAST;
+ campaign_id |     campaign_name      | campaign_budget | total_orders | new_customers | total_revenue | total_spend | total_roi 
+-------------+------------------------+-----------------+--------------+---------------+---------------+-------------+-----------
+           1 | Продвижение товаров 1  |        60000.00 |           42 |            12 |    1079623.61 |    55410.03 |   1848.43
+           3 | Продвижение товаров 3  |        80000.00 |           42 |             8 |    1200425.94 |    77727.33 |   1444.41
+           2 | Продвижение товаров 2  |        70000.00 |           42 |             9 |    1004804.69 |    66239.48 |   1416.93
+           4 | Продвижение товаров 4  |        90000.00 |           42 |             9 |    1065532.94 |    90000.00 |   1083.93
+           5 | Продвижение товаров 5  |       100000.00 |           42 |            10 |    1183275.76 |   100000.00 |   1083.28
+           6 | Продвижение товаров 6  |       110000.00 |           42 |            15 |    1050797.11 |   110000.00 |    855.27
+           7 | Продвижение товаров 7  |       120000.00 |           42 |             7 |    1065248.22 |   120000.00 |    787.71
+           9 | Продвижение товаров 9  |       140000.00 |           42 |            15 |    1186160.55 |   140000.00 |    747.26
+           8 | Продвижение товаров 8  |       130000.00 |           42 |            10 |     985947.30 |   130000.00 |    658.42
+          10 | Продвижение товаров 10 |       150000.00 |           42 |             5 |    1118443.90 |   150000.00 |    645.63
+(10 rows)
+
+-- ОТЧЁТ 2. Сравнение расходов и бюджетов кампаний
+SELECT
+    campaign_id,
+    campaign_name,
+    MAX(campaign_budget) AS campaign_budget,
+    ROUND(
+        SUM(spend), 2
+    ) AS total_spend,
+    ROUND(
+        MAX(campaign_budget) - SUM(spend),
+        2
+    ) AS remaining_budget,
+    ROUND(
+        SUM(spend) * 100
+        / NULLIF(MAX(campaign_budget), 0),
+        2
+    ) AS budget_utilization_pct
+FROM cdm.dm_sales_performance
+GROUP BY
+    campaign_id,
+    campaign_name
+ORDER BY campaign_id;
+ campaign_id |     campaign_name      | campaign_budget | total_spend | remaining_budget | budget_utilization_pct 
+-------------+------------------------+-----------------+-------------+------------------+------------------------
+           1 | Продвижение товаров 1  |        60000.00 |    55410.03 |          4589.97 |                  92.35
+           2 | Продвижение товаров 2  |        70000.00 |    66239.48 |          3760.52 |                  94.63
+           3 | Продвижение товаров 3  |        80000.00 |    77727.33 |          2272.67 |                  97.16
+           4 | Продвижение товаров 4  |        90000.00 |    90000.00 |             0.00 |                 100.00
+           5 | Продвижение товаров 5  |       100000.00 |   100000.00 |             0.00 |                 100.00
+           6 | Продвижение товаров 6  |       110000.00 |   110000.00 |             0.00 |                 100.00
+           7 | Продвижение товаров 7  |       120000.00 |   120000.00 |             0.00 |                 100.00
+           8 | Продвижение товаров 8  |       130000.00 |   130000.00 |             0.00 |                 100.00
+           9 | Продвижение товаров 9  |       140000.00 |   140000.00 |             0.00 |                 100.00
+          10 | Продвижение товаров 10 |       150000.00 |   150000.00 |             0.00 |                 100.00
+(10 rows)
+
+-- ОТЧЁТ 3. Анализ привлечения новых клиентов
+SELECT
+    campaign_id,
+    campaign_name,
+    SUM(orders_count) AS total_orders,
+    SUM(new_customers) AS new_customers,
+    ROUND(
+        SUM(new_customers) * 100.0
+        / NULLIF(SUM(orders_count), 0),
+        2
+    ) AS new_orders_pct,
+    ROUND(
+        SUM(spend)
+        / NULLIF(SUM(new_customers), 0),
+        2
+    ) AS cost_per_new_customer
+FROM cdm.dm_sales_performance
+GROUP BY
+    campaign_id,
+    campaign_name
+ORDER BY new_customers DESC, campaign_id;
+ campaign_id |     campaign_name      | total_orders | new_customers | new_orders_pct | cost_per_new_customer 
+-------------+------------------------+--------------+---------------+----------------+-----------------------
+           6 | Продвижение товаров 6  |           42 |            15 |          35.71 |               7333.33
+           9 | Продвижение товаров 9  |           42 |            15 |          35.71 |               9333.33
+           1 | Продвижение товаров 1  |           42 |            12 |          28.57 |               4617.50
+           5 | Продвижение товаров 5  |           42 |            10 |          23.81 |              10000.00
+           8 | Продвижение товаров 8  |           42 |            10 |          23.81 |              13000.00
+           2 | Продвижение товаров 2  |           42 |             9 |          21.43 |               7359.94
+           4 | Продвижение товаров 4  |           42 |             9 |          21.43 |              10000.00
+           3 | Продвижение товаров 3  |           42 |             8 |          19.05 |               9715.92
+           7 | Продвижение товаров 7  |           42 |             7 |          16.67 |              17142.86
+          10 | Продвижение товаров 10 |           42 |             5 |          11.90 |              30000.00
+(10 rows)
+
+-- ОТЧЁТ 4. Эффективность рекламных каналов
+SELECT
+    channel_id,
+    channel_name,
+    COUNT(DISTINCT campaign_id) AS campaigns_count,
+    SUM(orders_count) AS total_orders,
+    SUM(new_customers) AS new_customers,
+    ROUND(
+        SUM(revenue), 2
+    ) AS total_revenue,
+    ROUND(
+        SUM(spend), 2
+    ) AS total_spend,
+    ROUND(
+        (SUM(revenue) - SUM(spend)) * 100
+        / NULLIF(SUM(spend), 0),
+        2
+    ) AS roi,
+    ROUND(
+        SUM(spend)
+        / NULLIF(SUM(new_customers), 0),
+        2
+    ) AS cost_per_new_customer
+FROM cdm.dm_sales_performance
+GROUP BY
+    channel_id,
+    channel_name
+ORDER BY roi DESC NULLS LAST;
+ channel_id |    channel_name    | campaigns_count | total_orders | new_customers | total_revenue | total_spend |   roi   | cost_per_new_customer 
+------------+--------------------+-----------------+--------------+---------------+---------------+-------------+---------+-----------------------
+          1 | Яндекс Директ      |               3 |          126 |            37 |    3449059.92 |   295410.03 | 1067.55 |               7984.05
+          3 | Email-рассылка     |               2 |           84 |            15 |    2265674.16 |   197727.33 | 1045.86 |              13181.82
+          2 | VK Реклама         |               3 |          126 |            29 |    3174045.70 |   326239.48 |  872.92 |              11249.64
+          4 | Органический поиск |               2 |           84 |            19 |    2051480.24 |   220000.00 |  832.49 |              11578.95
+(4 rows)
+
+Exit code: 0
