@@ -87,7 +87,7 @@ docker pull andruche/greenplum:7
 Создать контейнер, если он ещё не существует:
 
 ```powershell
-docker run --name greenplum-container -p 5432:5432 -d andruche/greenplum:7
+docker run --name greenplum-container -p 127.0.0.1:5432:5432 -d andruche/greenplum:7
 ```
 
 Если контейнер уже создан и остановлен:
@@ -102,7 +102,27 @@ docker start greenplum-container
 docker ps
 ```
 
+Проверить подключение и наличие базы проекта:
+
+```powershell
+docker exec -u gpadmin -e LD_LIBRARY_PATH=/usr/local/gpdb/lib -e PGCLIENTENCODING=UTF8 greenplum-container /usr/local/gpdb/bin/psql -X -P pager=off -d postgres -v ON_ERROR_STOP=1 -c "SELECT version();" -c "SELECT datname FROM pg_database WHERE datname = 'sales_marketing';"
+```
+
+В образе `andruche/greenplum:7` клиент установлен в `/usr/local/gpdb/bin/psql`. Используются полный путь и `LD_LIBRARY_PATH`, поскольку короткая команда `psql` при `docker exec` может отсутствовать в `PATH`. Расположение установки подтверждается [Dockerfile автора образа](https://github.com/andruche/docker-greenplum/blob/master/7/DockerFile).
+
+30 ноября 2026 года подключение с этими параметрами подтверждено на Greenplum Database 7.0.0 build dev (PostgreSQL 12.12). Базы `sales_marketing` на момент проверки ещё не было. Это проверка подключения; результаты полного выполнения SQL будут зафиксированы отдельно.
+
+Если второй запрос вернул `sales_marketing`, база уже существует: сначала проверьте её состояние, поскольку первичная загрузка рассчитана на чистую базу.
+
 ### 5.2. Копирование SQL-файлов
+
+ZIP-архив проекта нужно предварительно распаковать. Откройте PowerShell в обычной папке, где расположены `sql`, `README.md` и `architecture_report.md`.
+
+Для корректного отображения и сохранения русского текста в Windows PowerShell настройте кодировку перед запуском команд:
+
+```powershell
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+```
 
 Открыть PowerShell в корневой папке проекта. Если она расположена в домашнем каталоге:
 
@@ -121,7 +141,7 @@ docker cp .\sql greenplum-container:/tmp/sales-marketing-sql
 Для чистого развёртывания, когда базы `sales_marketing` ещё нет:
 
 ```powershell
-docker exec -u gpadmin greenplum-container psql -d postgres -v ON_ERROR_STOP=1 -f /tmp/sales-marketing-sql/00_create_database.sql
+docker exec -u gpadmin -e LD_LIBRARY_PATH=/usr/local/gpdb/lib -e PGCLIENTENCODING=UTF8 greenplum-container /usr/local/gpdb/bin/psql -X -P pager=off -d postgres -v ON_ERROR_STOP=1 -f /tmp/sales-marketing-sql/00_create_database.sql
 ```
 
 ### 5.4. Создание и загрузка хранилища
@@ -129,19 +149,19 @@ docker exec -u gpadmin greenplum-container psql -d postgres -v ON_ERROR_STOP=1 -
 Выполнять скрипты строго последовательно. Если команда завершилась с ошибкой, сначала устранить её причину.
 
 ```powershell
-docker exec -u gpadmin greenplum-container psql -d sales_marketing -v ON_ERROR_STOP=1 -f /tmp/sales-marketing-sql/01_create_schemas.sql
+docker exec -u gpadmin -e LD_LIBRARY_PATH=/usr/local/gpdb/lib -e PGCLIENTENCODING=UTF8 greenplum-container /usr/local/gpdb/bin/psql -X -P pager=off -d sales_marketing -v ON_ERROR_STOP=1 -f /tmp/sales-marketing-sql/01_create_schemas.sql
 
-docker exec -u gpadmin greenplum-container psql -d sales_marketing -v ON_ERROR_STOP=1 -f /tmp/sales-marketing-sql/02_create_stg.sql
+docker exec -u gpadmin -e LD_LIBRARY_PATH=/usr/local/gpdb/lib -e PGCLIENTENCODING=UTF8 greenplum-container /usr/local/gpdb/bin/psql -X -P pager=off -d sales_marketing -v ON_ERROR_STOP=1 -f /tmp/sales-marketing-sql/02_create_stg.sql
 
-docker exec -u gpadmin greenplum-container psql -d sales_marketing -v ON_ERROR_STOP=1 -f /tmp/sales-marketing-sql/03_generate_data.sql
+docker exec -u gpadmin -e LD_LIBRARY_PATH=/usr/local/gpdb/lib -e PGCLIENTENCODING=UTF8 greenplum-container /usr/local/gpdb/bin/psql -X -P pager=off -d sales_marketing -v ON_ERROR_STOP=1 -f /tmp/sales-marketing-sql/03_generate_data.sql
 
-docker exec -u gpadmin greenplum-container psql -d sales_marketing -v ON_ERROR_STOP=1 -f /tmp/sales-marketing-sql/04_create_dds.sql
+docker exec -u gpadmin -e LD_LIBRARY_PATH=/usr/local/gpdb/lib -e PGCLIENTENCODING=UTF8 greenplum-container /usr/local/gpdb/bin/psql -X -P pager=off -d sales_marketing -v ON_ERROR_STOP=1 -f /tmp/sales-marketing-sql/04_create_dds.sql
 
-docker exec -u gpadmin greenplum-container psql -d sales_marketing -v ON_ERROR_STOP=1 -f /tmp/sales-marketing-sql/05_load_dds.sql
+docker exec -u gpadmin -e LD_LIBRARY_PATH=/usr/local/gpdb/lib -e PGCLIENTENCODING=UTF8 greenplum-container /usr/local/gpdb/bin/psql -X -P pager=off -d sales_marketing -v ON_ERROR_STOP=1 -f /tmp/sales-marketing-sql/05_load_dds.sql
 
-docker exec -u gpadmin greenplum-container psql -d sales_marketing -v ON_ERROR_STOP=1 -f /tmp/sales-marketing-sql/06_create_cdm.sql
+docker exec -u gpadmin -e LD_LIBRARY_PATH=/usr/local/gpdb/lib -e PGCLIENTENCODING=UTF8 greenplum-container /usr/local/gpdb/bin/psql -X -P pager=off -d sales_marketing -v ON_ERROR_STOP=1 -f /tmp/sales-marketing-sql/06_create_cdm.sql
 
-docker exec -u gpadmin greenplum-container psql -d sales_marketing -v ON_ERROR_STOP=1 -f /tmp/sales-marketing-sql/07_load_cdm.sql
+docker exec -u gpadmin -e LD_LIBRARY_PATH=/usr/local/gpdb/lib -e PGCLIENTENCODING=UTF8 greenplum-container /usr/local/gpdb/bin/psql -X -P pager=off -d sales_marketing -v ON_ERROR_STOP=1 -f /tmp/sales-marketing-sql/07_load_cdm.sql
 ```
 
 Этот порядок рассчитан на пустую базу. Повторное выполнение загрузки поверх заполненных таблиц может создать дубликаты.
@@ -151,11 +171,11 @@ docker exec -u gpadmin greenplum-container psql -d sales_marketing -v ON_ERROR_S
 После загрузки запустить:
 
 ```powershell
-docker exec -u gpadmin greenplum-container psql -d sales_marketing -v ON_ERROR_STOP=1 -f /tmp/sales-marketing-sql/08_business_reports.sql
+docker exec -u gpadmin -e LD_LIBRARY_PATH=/usr/local/gpdb/lib -e PGCLIENTENCODING=UTF8 greenplum-container /usr/local/gpdb/bin/psql -X -P pager=off -d sales_marketing -v ON_ERROR_STOP=1 -f /tmp/sales-marketing-sql/08_business_reports.sql
 
-docker exec -u gpadmin greenplum-container psql -d sales_marketing -v ON_ERROR_STOP=1 -f /tmp/sales-marketing-sql/09_optimization.sql
+docker exec -u gpadmin -e LD_LIBRARY_PATH=/usr/local/gpdb/lib -e PGCLIENTENCODING=UTF8 greenplum-container /usr/local/gpdb/bin/psql -X -P pager=off -d sales_marketing -v ON_ERROR_STOP=1 -f /tmp/sales-marketing-sql/09_optimization.sql
 
-docker exec -u gpadmin greenplum-container psql -d sales_marketing -v ON_ERROR_STOP=1 -f /tmp/sales-marketing-sql/10_validation.sql
+docker exec -u gpadmin -e LD_LIBRARY_PATH=/usr/local/gpdb/lib -e PGCLIENTENCODING=UTF8 greenplum-container /usr/local/gpdb/bin/psql -X -P pager=off -d sales_marketing -v ON_ERROR_STOP=1 -f /tmp/sales-marketing-sql/10_validation.sql
 ```
 
 После изменения локальных файлов обновить содержимое уже существующей папки в контейнере:
